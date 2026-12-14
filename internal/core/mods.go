@@ -19,7 +19,8 @@ import (
 )
 
 var ScriptSuggestions *[]prompt.Suggest // script list with descriptions
-var SCTAG []types.ScriptTAGInfo         // script list with tags and infos,
+var tagSuggestions []prompt.Suggest
+var SCTAG []types.ScriptTAGInfo // script list with tags and infos,
 // it will be in memory for later use.
 
 // Rebuild both views from the same snapshot of the script directory.
@@ -37,6 +38,7 @@ func SCLoadScripts(p types.Profile) {
 	}
 	SCTAG = catalog
 	ScriptSuggestions = &suggestions
+	tagSuggestions = catalogTagSuggestions(catalog)
 }
 
 func SCGetPath(p types.Profile) []string {
@@ -83,11 +85,7 @@ func SCListScripts(p types.Profile, key []string) {
 		printMatchingScripts(func(sc types.ScriptTAGInfo) bool {
 			return strings.Contains(sc.Path, key[2]) || strings.Contains(sc.Info, key[2])
 		})
-	} else if (key[1] == "tag" || key[1] == "t") && len(key) == 2 {
-		print("\n")
-		fmt.Println("AVAILABLE TAGS:\n", TagsJoinALL())
-		print("\n")
-	} else if (key[1] == "tag" || key[1] == "t") && len(key) >= 3 {
+	} else if isTagCommand(key[1]) {
 		printMatchingTags(key[2:])
 	} else {
 		printScriptSuggestions()
@@ -121,27 +119,35 @@ func printMatchingScripts(matchFunc func(types.ScriptTAGInfo) bool) {
 }
 
 // printMatchingTags displays scripts matching specific tags
-func printMatchingTags(searchTags []string) {
+func printMatchingTags(terms []string) {
+	queries := types.NewTagSearch(terms)
+	if len(queries) == 0 {
+		if len(tagSuggestions) == 0 {
+			fmt.Println("No tags in the local catalog.")
+			return
+		}
+		names := make([]string, 0, len(tagSuggestions))
+		for _, suggestion := range tagSuggestions {
+			names = append(names, suggestion.Text)
+		}
+		fmt.Println("Available tags:", strings.Join(names, ", "))
+		return
+	}
+
 	t := tabby.New()
-	t.AddHeader("COUNT", "PATH", "INFO", "TAG")
-	for x, tag := range SCTAG {
-		for i := range tag.Tag {
-			for _, j := range searchTags {
-				if strings.Contains(strings.ToLower(tag.Tag[i]), strings.ToLower(j)) {
-					tags := strings.Join(tag.Tag, ", ")
-					if len(tags) < 20 {
-						t.AddLine(x+1, tag.Path, tag.Info, tags)
-					} else {
-						t.AddLine(x+1, tag.Path, tag.Info, tags[:20]+"...")
-					}
-					break
-				}
-			}
+	t.AddHeader("COUNT", "PATH", "INFO", "TAGS")
+	count := 0
+	for i, entry := range SCTAG {
+		if queries.Matches(entry.Tag) {
+			t.AddLine(i+1, entry.Path, entry.Info, strings.Join(entry.Tag, ", "))
+			count++
 		}
 	}
-	print("\n")
+	if count == 0 {
+		fmt.Println("No matching tags.")
+		return
+	}
 	t.Print()
-	print("\n")
 }
 
 // printScriptSuggestions displays script suggestions in a table
@@ -166,32 +172,29 @@ func JoinTgs(tags []string) string {
 	return string(text)
 }
 
-// Create a string with all tags from all scripts
-func TagsJoinALL() string {
-	t := []string{}
-	for _, j := range SCTAG {
-		t = append(t, j.Tag...)
-	}
-	sort.Strings(t)
-
-	allKeys := make(map[string]bool)
-	list := []string{}
-	for _, item := range t {
-		if _, value := allKeys[item]; !value {
-			allKeys[item] = true
-			list = append(list, item)
+func catalogTagSuggestions(catalog []types.ScriptTAGInfo) []prompt.Suggest {
+	spellings := make(map[string]string)
+	var keys []string
+	for _, entry := range catalog {
+		for _, tag := range entry.Tag {
+			key := types.TagKey(tag)
+			if _, seen := spellings[key]; !seen {
+				spellings[key] = tag
+				keys = append(keys, key)
+			}
 		}
 	}
-	return strings.Join(list, ",")
+	sort.Strings(keys)
+	tags := make([]prompt.Suggest, 0, len(keys))
+	for _, key := range keys {
+		tags = append(tags, prompt.Suggest{Text: spellings[key]})
+	}
+	return tags
 }
 
 func SCInfoForChaining(p types.Profile) {
-	m := make(map[string]bool)
-	utils.PrintSuccs("Listing loaded scripts.")
-	for i := range p.Scriptslist {
-		if !m[p.Scriptslist[i]] {
-			m[p.Scriptslist[i]] = true
-			fmt.Println("- " + p.Scriptslist[i])
-		}
+	utils.PrintSuccs("Selected scripts: ", len(p.Scriptslist))
+	for _, path := range p.Scriptslist {
+		fmt.Println("- " + path)
 	}
 }

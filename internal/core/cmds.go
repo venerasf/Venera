@@ -27,12 +27,14 @@ func init() {
 func (paux *ProfAux) Execute(cmd string) {
 	cmd = strings.TrimSpace(cmd)
 	cmds := strings.Split(cmd, " ")
-	length := len(cmds)
-
-	// Validates length
-	if length == 0 {
-		utils.PrintErr("Too few arguments. Try `help cmd`.")
+	if cmd == "" {
 		return
+	}
+	// Tag arguments are words. Keep spacing in inline Lua and script values.
+	fields := strings.Fields(cmd)
+	if len(fields) >= 2 && isTagCommand(fields[1]) && (strings.EqualFold(fields[0], "search") || strings.EqualFold(fields[0], "use")) {
+		fields[0] = strings.ToLower(fields[0])
+		cmds = fields
 	}
 
 	/*

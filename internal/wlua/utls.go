@@ -78,15 +78,14 @@ func Println(L *lua.LState) int {
 	return 1
 }
 
-func LogMsg(L *lua.LState) int {
-	utils.LogMsg(LuaProf.Globals["logfile"], L.ToInt(1), LuaProf.Script, L.ToString(2))
-	return 1
-}
-
 // ##################################################
 // Open file and get content
 // Restricted to only read files within the Venera scripts directory
 func Open(L *lua.LState) int {
+	if LuaProf == nil {
+		L.RaiseError("Open requires a script profile")
+		return 0
+	}
 	requestedPath := L.ToString(1)
 
 	// Get the allowed scripts directory from globals

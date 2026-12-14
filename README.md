@@ -57,7 +57,8 @@ SEARCHING:
     `search match <key>` list matching patterns.
     `search match:path <key>` list path matching.
     `search match:description <key>` list description matching.
-    `search tag <tag1 tag2...>` list matching tags.
+    `search tag` lists local tag names.
+    `search tag <text> [text ...]` lists each script matching any tag substring.
 ```
 
 A simple example of the interface:
@@ -65,6 +66,21 @@ A simple example of the interface:
 ![](img/sstiexp.png)
 
 ---
+
+## Tags
+
+Tag names are case-insensitive. For example, if one script declares `{"Example", "example-data", "Scanner"}` and another declares `{"example"}`, searching for `EXAMPLE` lists both scripts once. Selecting the whole tag `EXAMPLE` includes the first script. Lists show the first spelling encountered for each tag.
+
+| Area | Behavior | Implementation |
+| --- | --- | --- |
+| Local catalog | Startup and `reload root` read literal tags from the installed Lua files. The catalog skips blank and duplicate names and preserves their spelling. | [Lua declarations](internal/core/catalog.go), [catalog and search](internal/core/mods.go) |
+| Local search | `search tag` lists sorted names. Multiple terms match any case-insensitive substring. Completion uses the current catalog. | [Search matching](internal/types/tags.go), [prompt completion](internal/core/initcli.go) |
+| Group selection | `use tag` matches whole names in any letter case. A script must declare the `scanner` tag and match at least one requested name. Each catalog path appears once. | [Selection and command handlers](internal/core/defcallbacks.go) |
+| Inspection | In a group, `info` lists the selected paths. `options` reads each file’s declared defaults and marks computed values. With a single loaded script, `info` shows the metadata published by its Lua initialization. | [Group options](internal/core/tagoptions.go), [single-script metadata](internal/wlua/metadata.go) |
+| Execution and cleanup | An explicit `run` visits the selected paths in catalog order. A failing module reports an error and later modules still run. `back` clears the group. Reloading the catalog retains only previously selected paths that still qualify. | [Lua lifecycle](internal/wlua/init.go), [selection cleanup](internal/core/defcallbacks.go) |
+| Package tags | `vpm search` also matches tags from the repository manifest. SQLite keeps tags for installed package versions. Local search uses the declarations in the script files. | [Package search](internal/pacman/pacman.go), [SQLite records](internal/pacman/dbhandler.go) |
+
+Group options show `<computed>` for expressions that require Lua evaluation. The `set` and inline `lua` commands require a single selected script. Group log entries identify the module that emitted them. The existing `Open` and `Call` helpers depend on a single-script profile and can report a missing profile in a fresh tag session.
 
 ## How does a module work? 
 

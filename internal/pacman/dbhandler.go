@@ -1,11 +1,49 @@
 package pacman
 
 import (
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"venera/internal/db"
+	"venera/internal/types"
 	"venera/internal/utils"
 )
+
+// SQLite TEXT contains the original colon-separated format. Use a JSON BLOB
+// when delimiters or empty elements would make that representation ambiguous.
+type storedTags []string
+
+func (tags storedTags) Value() (driver.Value, error) {
+	tags = types.UniqueTags(tags)
+	for _, tag := range tags {
+		if tag == "" || strings.Contains(tag, ":") {
+			return json.Marshal(tags)
+		}
+	}
+	return strings.Join(tags, ":"), nil
+}
+
+func (tags *storedTags) Scan(value any) error {
+	switch value := value.(type) {
+	case nil:
+		*tags = nil
+	case string:
+		*tags = nil
+		if value != "" {
+			*tags = strings.Split(value, ":")
+		}
+	case []byte:
+		if err := json.Unmarshal(value, tags); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unexpected database type for tags: %T", value)
+	}
+	*tags = types.UniqueTags(*tags)
+	return nil
+}
 
 func GetKeyByEmail(mail string, db *db.DBDef) ([]byte, error) {
 	var pkey string
@@ -49,8 +87,8 @@ func RegisterScript(dbc *db.DBDef, t Target) error {
 		return err
 	}
 	defer sttm.Close()
-	
-	_, err = sttm.Exec(t.Hash, t.Script, strings.Join(t.Tags, ":"), t.Version, t.Description)
+
+	_, err = sttm.Exec(t.Hash, t.Script, storedTags(t.Tags), t.Version, t.Description)
 	if err != nil {
 		utils.PrintErr("Failed to register script: " + err.Error())
 		return err
@@ -66,16 +104,14 @@ func SelectScript(dbc *db.DBDef, t Target) (Target, error) {
 		`, t.Script)
 
 	storeTarget := Target{}
-	var tags string
 	err := row.Scan(
 		&storeTarget.Hash,
 		&storeTarget.Path,
-		&tags,
+		(*storedTags)(&storeTarget.Tags),
 		&storeTarget.Version,
 		&storeTarget.Description,
 	)
 
-	storeTarget.Tags = strings.Split(tags, ":")
 	return storeTarget, err
 }
 
@@ -91,8 +127,8 @@ func UpdateScript(dbc *db.DBDef, t Target) error {
 		return err
 	}
 	defer sttm.Close()
-	
-	_, err = sttm.Exec(t.Hash, t.Script, strings.Join(t.Tags, ":"), t.Version, t.Description, t.Script)
+
+	_, err = sttm.Exec(t.Hash, t.Script, storedTags(t.Tags), t.Version, t.Description, t.Script)
 	if err != nil {
 		utils.PrintErr("Failed to update script: " + err.Error())
 		return err
@@ -106,17 +142,19 @@ func GetRegisteredKeys(dbc *db.DBDef) ([]utils.KeyPack, error) {
 			gid, Author, Key
 		FROM Pubkey;
 	`)
-	
+
 	if err != nil {
-		return nil,err
+		return nil, err
 	}
 
 	data := []utils.KeyPack{}
 	for rows.Next() {
 		var id int
-		var a,k string
+		var a, k string
 		err := rows.Scan(&id, &a, &k)
-		if err != nil {return nil,err}
+		if err != nil {
+			return nil, err
+		}
 		data = append(data, utils.KeyPack{Id: id, Email: a, Key: k})
 	}
 

@@ -15,34 +15,35 @@ func runBanner(cmds []string, profile *types.Profile) int {
 	return 0
 }
 
+func isTagCommand(word string) bool {
+	return strings.EqualFold(word, "tag") || strings.EqualFold(word, "tags") || strings.EqualFold(word, "t")
+}
+
 func runUse(cmds []string, profile *types.Profile) int {
-	if !profile.SSet && !profile.Chain {
-		if len(cmds) < 2 {
-			utils.PrintErr("Invalid arguments.")
-		} else {
-			if cmds[1] == "tags" || cmds[1] == "tag" || cmds[1] == "t" {
-				utils.PrintSuccs("Using tag context")
-				if len(cmds) < 3 {
-					utils.PrintErr("Invalid Arguments.")
-				} else {
-					useScriptTAG(profile, cmds)
-				}
-			} else {
-				return useScript(profile, cmds[1])
-			}
-		}
-	} else {
-		utils.PrintErr("Free the script with `back` before using another .")
+	if profile.SSet || profile.Chain {
+		utils.PrintErr("Leave the current selection with `back` first.")
+		return 1
 	}
-	return 0
+	if len(cmds) < 2 {
+		utils.PrintErr("Specify a script or a tag.")
+		return 1
+	}
+	if isTagCommand(cmds[1]) {
+		return useScriptTAG(profile, cmds[2:])
+	}
+	return useScript(profile, cmds[1])
 }
 
 // Exit from a script
 func runOptions(cmds []string, profile *types.Profile) int {
-	if profile.SSet || profile.Chain {
+	if profile.Chain {
+		return showTagOptions(profile.Scriptslist)
+	}
+	if profile.SSet {
 		wlua.VarsList()
 	} else {
 		utils.PrintErr("Must have script setted.")
+		return 1
 	}
 	return 0
 }
@@ -53,6 +54,7 @@ func runBack(cmds []string, profile *types.Profile) int {
 		FreeScript(profile)
 	} else {
 		utils.PrintErr("Must have script setted.")
+		return 1
 	}
 	return 0
 }
@@ -67,6 +69,7 @@ func runInfo(cmds []string, profile *types.Profile) int {
 		}
 	} else {
 		utils.PrintErr("Must have script setted.")
+		return 1
 	}
 	return 0
 }
@@ -96,7 +99,11 @@ func runRunScript(cmds []string, profile *types.Profile) int {
 }
 
 func runSet(cmds []string, profile *types.Profile) int {
-	if profile.SSet || profile.Chain {
+	if profile.Chain {
+		utils.PrintErr("This command requires a single selected script.")
+		return 1
+	}
+	if profile.SSet {
 		// Sets a variable for the script
 		if len(cmds) < 3 {
 			utils.PrintErr("Invalid arguments.")
@@ -179,7 +186,11 @@ func runExit(cmds []string, profile *types.Profile) int {
 }
 
 func runLua(cmds []string, profile *types.Profile) int {
-	if profile.SSet || profile.Chain {
+	if profile.Chain {
+		utils.PrintErr("This command requires a single selected script.")
+		return 1
+	}
+	if profile.SSet {
 		length := len(cmds)
 		// Executes lua code
 		if length < 2 {
@@ -210,9 +221,13 @@ func runReload(cmds []string, profile *types.Profile) int {
 			return ReloadScript(profile)
 		} else {
 			utils.PrintErr("Not a valid command out from script.")
+			return 1
 		}
 	} else if cmds[1] == "root" {
 		SCLoadScripts(*profile)
+		if profile.Chain {
+			pruneTagSelection(profile)
+		}
 	}
 	return 0
 }
@@ -242,6 +257,8 @@ func useScript(p *types.Profile, path string) int {
 func FreeScript(p *types.Profile) {
 	p.SSet = false
 	p.Chain = false
+	p.Scriptslist = nil
+	p.SelectedTags = nil
 	p.Script = ""
 	if p.State != nil {
 		p.State.Close()
@@ -261,55 +278,67 @@ func ReloadScript(p *types.Profile) int {
 	return useScript(p, path)
 }
 
-func useScriptTAG(p *types.Profile, cmds []string) {
-	var scriptslist []string
-
-	var scriptScanner []types.ScriptTAGInfo
-	aux := SCTAG
-
-	/*
-		When using scripts based on tags the script cant be hard to configure
-		or has a complex stucture like asking prompts from the user, se scripts to
-		be used with tags are specified with the tag "scanner".
-
-		First its important to get all those scripts that have "scanner" tag,
-		and after that we match the tags
-	*/
-	for _, sti := range aux {
-		for i := range sti.Tag {
-			if sti.Tag[i] == "scanner" {
-				scriptScanner = append(scriptScanner, sti)
-			}
+func useScriptTAG(p *types.Profile, terms []string) int {
+	wanted := make(types.TagSet, len(terms))
+	var names []string
+	for _, tag := range terms {
+		if strings.TrimSpace(tag) != "" && wanted.Add(tag) {
+			names = append(names, tag)
 		}
 	}
-	if len(scriptScanner) == 0 {
-		utils.PrintErr("Error loading tags, no script found.")
-		return
+	if len(names) == 0 {
+		utils.PrintErr("Specify at least one tag.")
+		return 1
 	}
 
-	for _, sti := range scriptScanner {
-		for i := range sti.Tag {
-			for _, j := range cmds[2:] {
-				if sti.Tag[i] == j {
-					scriptslist = append(scriptslist, sti.Path)
-					break
-				}
-			}
+	var paths []string
+	for _, entry := range SCTAG {
+		if matchesTagSelection(entry.Tag, wanted) {
+			paths = append(paths, entry.Path)
 		}
 	}
-	if len(scriptslist) == 0 {
-		utils.PrintErr("Error loading tags, no script found.")
-		return
+	if len(paths) == 0 {
+		utils.PrintErr("No scanner-tagged script matched an exact tag name.")
+		return 1
 	}
-
-	p.Scriptslist = scriptslist
-	//profile := *p // Take off pointer
-	//pl := wlua.LuaProfile(profile)
-	wlua.GetVarsToChainTAGS(p)
-	//wlua.PopulateLoadVarsFromGlobals(pl)
-
-	p.Prompt = "(" + JoinTgs(cmds[2:]) + ")>> " // Change prompt
+	p.Scriptslist = paths
+	p.SelectedTags = wanted
+	p.Chain = true
+	p.Prompt = "(" + JoinTgs(names) + ")>> "
 	LivePrefixState.LivePrefix = p.Prompt
 	LivePrefixState.IsEnable = true
-	p.Chain = true
+	utils.PrintSuccs("Selected scripts: ", len(paths))
+	return 0
+}
+
+// Keep selection exact even though catalog search accepts substrings.
+func matchesTagSelection(tags []string, wanted types.TagSet) bool {
+	var eligible, matches bool
+	for _, tag := range tags {
+		eligible = eligible || strings.EqualFold(tag, "scanner")
+		matches = matches || wanted[types.TagKey(tag)]
+	}
+	return eligible && matches
+}
+
+// Refresh may remove members but must never add a new script to an active group.
+func pruneTagSelection(p *types.Profile) {
+	selected := make(map[string]bool, len(p.Scriptslist))
+	for _, path := range p.Scriptslist {
+		selected[path] = true
+	}
+	previous := len(p.Scriptslist)
+	kept := p.Scriptslist[:0]
+	for _, entry := range SCTAG {
+		if selected[entry.Path] && matchesTagSelection(entry.Tag, p.SelectedTags) {
+			kept = append(kept, entry.Path)
+		}
+	}
+	p.Scriptslist = kept
+	if len(kept) == 0 {
+		FreeScript(p)
+		utils.PrintLn("No selected scripts still match the catalog.")
+	} else if len(kept) < previous {
+		utils.PrintLn("Selected scripts remaining after reload: ", len(kept))
+	}
 }

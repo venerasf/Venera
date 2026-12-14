@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"unicode"
 	"venera/internal/types"
 
 	"github.com/c-bata/go-prompt"
@@ -82,7 +83,24 @@ func changeLivePrefix() (string, bool) {
 
 // Load suggestions
 func (paux *ProfAux) completer(d prompt.Document) []prompt.Suggest {
-	inputs := strings.Split(d.TextBeforeCursor(), " ")
+	text := d.TextBeforeCursor()
+	inputs := strings.Fields(text)
+	if len(inputs) == 0 || strings.TrimRightFunc(text, unicode.IsSpace) != text {
+		inputs = append(inputs, "")
+	}
+	if len(inputs) >= 3 && strings.EqualFold(inputs[0], "search") && isTagCommand(inputs[1]) {
+		prefix := types.TagKey(inputs[len(inputs)-1])
+		if prefix == "" {
+			return tagSuggestions
+		}
+		var matches []prompt.Suggest
+		for _, suggestion := range tagSuggestions {
+			if strings.HasPrefix(types.TagKey(suggestion.Text), prefix) {
+				matches = append(matches, suggestion)
+			}
+		}
+		return matches
+	}
 	length := len(inputs)
 
 	// Specific options - commands with 2 tokens
@@ -111,15 +129,19 @@ func (paux *ProfAux) completeFirstArg(inputs []string) []prompt.Suggest {
 		{Text: "exit", Description: "Exit from the prompt"},
 	}
 
-	if paux.p.SSet { // Options only valid when there is a selected script
+	if paux.p.SSet || paux.p.Chain {
 		promptSuggestions = append(promptSuggestions,
-			prompt.Suggest{Text: "set", Description: "Set value for a var"},
 			prompt.Suggest{Text: "run", Description: "Run a script/module"},
 			prompt.Suggest{Text: "back", Description: "Exit module/script"},
 			prompt.Suggest{Text: "options", Description: "Show variables of script/module"},
-			prompt.Suggest{Text: "lua", Description: "Run Lua code in running mod"},
 			prompt.Suggest{Text: "info", Description: "Info/metadata about script/module"},
 		)
+		if paux.p.SSet {
+			promptSuggestions = append(promptSuggestions,
+				prompt.Suggest{Text: "set", Description: "Set a script variable"},
+				prompt.Suggest{Text: "lua", Description: "Run inline Lua"},
+			)
+		}
 	} else { // Options only valid when there is no selected script
 		promptSuggestions = append(promptSuggestions,
 			prompt.Suggest{Text: "search", Description: "Search script/module"},
@@ -132,7 +154,7 @@ func (paux *ProfAux) completeFirstArg(inputs []string) []prompt.Suggest {
 
 // completeSecondArg returns suggestions for second arguments based on the command
 func (paux *ProfAux) completeSecondArg(inputs []string) []prompt.Suggest {
-	switch inputs[0] {
+	switch strings.ToLower(inputs[0]) {
 	case "use", "export":
 		if ScriptSuggestions != nil {
 			return prompt.FilterHasPrefix(*ScriptSuggestions, inputs[1], true)
@@ -161,6 +183,9 @@ func (paux *ProfAux) completeSecondArg(inputs []string) []prompt.Suggest {
 		}, inputs[1], true)
 
 	case "reload":
+		if paux.p.Chain {
+			return prompt.FilterHasPrefix([]prompt.Suggest{{Text: "root", Description: "Refresh the catalog and check selected paths"}}, inputs[1], true)
+		}
 		return prompt.FilterHasPrefix([]prompt.Suggest{
 			{Text: "root", Description: "Reload root directory"},
 			{Text: "script", Description: "Reload script in memory"},

@@ -11,6 +11,7 @@ import (
 
 	"venera/internal/constants"
 	"venera/internal/db"
+	"venera/internal/types"
 	"venera/internal/utils"
 )
 
@@ -39,9 +40,11 @@ func getPack(repo string) Pack {
 }
 
 func search(dbc *db.DBDef, repo, pattern string) {
-	// Retrieve the map package
-	pack := getPack(repo)
 	utils.PrintSuccs("Requesting " + repo + "\n")
+	printPackageMatches(dbc, getPack(repo), pattern)
+}
+
+func printPackageMatches(dbc *db.DBDef, pack Pack, pattern string) {
 	if validateTarget(pack) != 0 {
 		utils.PrintAlert("No data to show.")
 	}
@@ -51,9 +54,10 @@ func search(dbc *db.DBDef, repo, pattern string) {
 	c := 0
 	t := tabby.New()
 	t.AddHeader("SCRIPT", "VERSION", "DESCRIPTION", "TAGS", "STATUS")
+	tagSearch := types.NewTagSearch([]string{pattern})
 	for i := range pack.Target {
 		if strings.Contains(pack.Target[i].Description, pattern) ||
-			strings.Contains(pack.Target[i].Script, pattern) || pattern == "all" {
+			strings.Contains(pack.Target[i].Script, pattern) || pattern == "all" || tagSearch.Matches(pack.Target[i].Tags) {
 
 			scriptStatus := "any"
 			localS, err := SelectScript(dbc, pack.Target[i])
@@ -76,7 +80,7 @@ func search(dbc *db.DBDef, repo, pattern string) {
 				pack.Target[i].Script,
 				pack.Target[i].Version,
 				desc,
-				strings.Join(pack.Target[i].Tags, ":"),
+				strings.Join(types.UniqueTags(pack.Target[i].Tags), ", "),
 				scriptStatus,
 			)
 
@@ -87,7 +91,7 @@ func search(dbc *db.DBDef, repo, pattern string) {
 				fmt.Printf("Script: 	%s\n", pack.Target[i].Script)
 				fmt.Printf("Version:	%.2f\n", pack.Target[i].Version)
 				fmt.Printf("Description:%s\n", pack.Target[i].Description)
-				fmt.Printf("Tags:		%s\n", strings.Join(pack.Target[i].Tags, ":"))
+				fmt.Printf("Tags:		%s\n", strings.Join(pack.Target[i].Tags, ", "))
 				fmt.Printf("Status:		%s\n", scriptStatus)
 			*/
 		}

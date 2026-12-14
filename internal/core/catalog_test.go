@@ -18,6 +18,8 @@ func writeFixture(t *testing.T, path, source string) {
 }
 
 func TestReloadRootReplacesCatalogWithoutRunningScripts(t *testing.T) {
+	oldTags := tagSuggestions
+	t.Cleanup(func() { tagSuggestions = oldTags })
 	oldCatalog, oldSuggestions := SCTAG, ScriptSuggestions
 	t.Cleanup(func() { SCTAG, ScriptSuggestions = oldCatalog, oldSuggestions })
 

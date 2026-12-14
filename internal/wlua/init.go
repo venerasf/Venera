@@ -23,7 +23,7 @@ func loadLibs(l *lua.LState) {
 	// l.PreloadModule("lio",lio.Loader)
 }
 
-func Sets(l *lua.LState) {
+func setBindings(l *lua.LState, p *types.Profile, path string) {
 	l.SetGlobal("RandomString", l.NewFunction(RandomString))
 
 	// PrettyPrints
@@ -35,7 +35,10 @@ func Sets(l *lua.LState) {
 	l.SetGlobal("PrintInfoln", l.NewFunction(PrintInfoln))
 	l.SetGlobal("Print", l.NewFunction(Print))
 	l.SetGlobal("Println", l.NewFunction(Println))
-	l.SetGlobal("LogMsg", l.NewFunction(LogMsg))
+	l.SetGlobal("LogMsg", l.NewFunction(func(state *lua.LState) int {
+		utils.LogMsg(p.Globals["logfile"], state.ToInt(1), path, state.ToString(2))
+		return 1
+	}))
 
 	// Input/prompt
 	l.SetGlobal("Input", l.NewFunction(Input))
@@ -56,8 +59,9 @@ func callHook(l *lua.LState, path, name string) error {
 	return nil
 }
 
-func loadInitialized(l *lua.LState, path string) error {
-	Sets(l)
+func loadInitialized(l *lua.LState, p *types.Profile) error {
+	path := p.Script
+	setBindings(l, p, path)
 	if err := l.DoFile(path); err != nil {
 		return fmt.Errorf("loading %s: %w", path, err)
 	}
@@ -67,7 +71,7 @@ func loadInitialized(l *lua.LState, path string) error {
 func LuaInitUniq(p *types.Profile) (*lua.LState, error) {
 	LuaProf = p
 	l := lua.NewState()
-	if err := loadInitialized(l, p.Script); err != nil {
+	if err := loadInitialized(l, p); err != nil {
 		l.Close()
 		LuaFreeScript()
 		return nil, err
@@ -99,7 +103,7 @@ func LuaInitChain(p *types.Profile) error {
 	if p.Globals["VERBOSE"] == "true" {
 		println("-> " + p.Script)
 	}
-	if err := loadInitialized(l, p.Script); err != nil {
+	if err := loadInitialized(l, p); err != nil {
 		return err
 	}
 	SetFromGlobals(l, p)

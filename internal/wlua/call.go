@@ -7,6 +7,10 @@ import (
 
 // This functions allows to run script from within other script.
 func Calls(l *lua.LState) int {
+	if LuaProf == nil {
+		l.RaiseError("Call requires a script profile")
+		return 0
+	}
 	// Chain global var disable chaining execution, disallowing calls.
 	if LuaProf.Globals["chain"] == "off" || LuaProf.Globals["chain"] == "false" {
 		return 1
@@ -15,8 +19,8 @@ func Calls(l *lua.LState) int {
 	newFileVars := new(map[string]VarDef)
 	newFile := lua.NewState()
 	defer newFile.Close()
-	Sets(newFile)
 	path := l.CheckString(1)
+	setBindings(newFile, LuaProf, path)
 	if err := newFile.DoFile(path); err != nil {
 		l.RaiseError("loading %s: %v", path, err)
 		return 0

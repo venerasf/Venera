@@ -5,7 +5,7 @@ package wlua
 
 import (
 	"fmt"
-	"venera/internal/utils"
+	"venera/internal/types"
 
 	"github.com/yuin/gluamapper"
 	lua "github.com/yuin/gopher-lua"
@@ -13,10 +13,18 @@ import (
 
 // Load metadata
 func Meta(L *lua.LState) int {
-	if err := gluamapper.Map(L.GetGlobal("METADATA").(*lua.LTable), &Metad); err != nil {
-		utils.PrintErr("Failed to load script metadata: " + err.Error())
+	table, ok := L.GetGlobal("METADATA").(*lua.LTable)
+	if !ok {
+		L.RaiseError("METADATA must be a table")
 		return 0
 	}
+	var current METADATA
+	if err := gluamapper.Map(table, &current); err != nil {
+		L.RaiseError("Failed to load script metadata: %v", err)
+		return 0
+	}
+	current.TAGS = types.UniqueTags(current.TAGS)
+	Metad = current
 	return 1
 }
 

@@ -23,14 +23,14 @@ func CmdHelp() {
 	t.AddLine("search", "Searches a script/module") //
 	t.AddLine("use", "Load a script/module\n")      //
 
-	t.AddHeader("SCRIPT COMMAND", "DESCRIPTION")               //
-	t.AddLine("set", "Set value for a variable")               //
-	t.AddLine("run", "Run a script/module")                    //
-	t.AddLine("back", "Exit module/script")                    //
-	t.AddLine("options", "Show variables of script/module")    //
-	t.AddLine("lua", "Run Lua code in running script")         //
-	t.AddLine("info", "Info/metadata about script/module")     //
-	t.AddLine("reload", "Reloads the current script/module")   //
+	t.AddHeader("SCRIPT COMMAND", "DESCRIPTION")             //
+	t.AddLine("set", "Set value for a variable")             //
+	t.AddLine("run", "Run a script/module")                  //
+	t.AddLine("back", "Exit module/script")                  //
+	t.AddLine("options", "Show variables of script/module")  //
+	t.AddLine("lua", "Run Lua code in running script")       //
+	t.AddLine("info", "Info/metadata about script/module")   //
+	t.AddLine("reload", "Reloads the current script/module") //
 	t.Print()
 	print("\n")
 	/*println("BASIC NAVEGATION:")
@@ -82,7 +82,9 @@ func usageUse(cmds []string) {
 	print("\n")
 	println("USE:")
 	println("    `use <script>` Load a script.")
-	println("    When executed, the `Init()` function is called for default routines.")
+	println("    Selecting one script calls its Init() hook.")
+	println("    `use tag <name> [name ...]` selects scanner-tagged scripts matching any whole tag name, ignoring case.")
+	println("    `info` shows the selected paths. `options` shows each script's declared defaults.")
 }
 
 func usageHelp(cmds []string) {
@@ -109,7 +111,8 @@ func usageSearch(cmds []string) {
 	println("    `search match <key>` list matching patterns.")
 	println("    `search match:path <key>` list path matching.")
 	println("    `search match:description <key>` list description matching.")
-	println("    `search tag <tag1 tag2...>` list matching tags.")
+	println("    `search tag` lists distinct tag names in the local catalog.")
+	println("    `search tag <text> [text ...]` lists each script matching any case-insensitive tag substring.")
 	print("\n")
 }
 
@@ -117,7 +120,7 @@ func usageVPM(cmds []string) {
 	print("\n")
 	println("Venera Package Manager:")
 	println("    `vpm` Call vpm commands.")
-	println("    `vpm search <pattern>` List matching substring.")
+	println("    `vpm search <pattern>` Search package paths, descriptions and tags.")
 	println("    `vpm install <script>` Install a script.")
 	println("       Usage:`vpm install /path/to/the/script.lua`")
 	println("    `vpm sync` Synchronize with remote repository.")

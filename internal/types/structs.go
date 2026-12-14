@@ -8,10 +8,11 @@ import (
 
 // Main profile holds users configs
 type Profile struct {
-	Prompt      string
-	Script      string   // script path
-	Scriptslist []string // list of scripts for chaining
-	BPath       string   // Base path, replaced to globals[root] instead
+	Prompt       string
+	Script       string   // script path
+	Scriptslist  []string // selected catalog paths, in catalog order
+	SelectedTags TagSet   // folded whole tag names used to select this group
+	BPath        string   // Base path, replaced to globals[root] instead
 
 	Globals map[string]string // Script Global variables
 	State   *lua.LState
