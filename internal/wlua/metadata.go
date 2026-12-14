@@ -44,29 +44,3 @@ func MetaListCats() {
 func MetaShowInfo() {
 	println(Metad.INFO)
 }
-
-// return categories of a script
-func ScriptGetTags(path string) []string {
-	newMeta := METADATA{}
-	//println(path)
-	aux := lua.NewState()
-	defer aux.Close()
-	Sets(aux)
-	err := aux.DoFile(path)
-	if err != nil {
-		return []string{"nil(f)"}
-	}
-	//println(path)
-
-	// Safe type assertion with check
-	metadata := aux.GetGlobal("METADATA")
-	x, ok := metadata.(*lua.LTable)
-	if !ok {
-		return []string{"nil(t)"}
-	}
-
-	if err = gluamapper.Map(x, &newMeta); err != nil {
-		return []string{"nil(m)"}
-	}
-	return newMeta.TAGS
-}

@@ -79,6 +79,8 @@ The module has some essential tables as `METADATA` and `VARS` being loaded from 
 ### Table `METADATA`
 
 `METADATA` takes information reguarding the script so Venera can identify this module in its script base, all fields need to be configured properly.
+At startup and on `reload root`, Venera reads literal `INFO` and `TAGS` fields from a top-level `METADATA` table declaration. Modules that compute these fields at runtime can still be selected by path.
+
 - `AUTHOR` is a list of strings, others who created the script or have participated in research for that flaw it abuses as example.
 - `VERSION` module/script version.
 - `TAGS` Some tags that define the script and its purpose. Scripts can be searched and executed based on their tags.

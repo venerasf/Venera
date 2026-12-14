@@ -1,7 +1,9 @@
 package wlua
 
 import (
+	"fmt"
 	"venera/internal/types"
+	"venera/internal/utils"
 
 	libs "github.com/venerasf/go-lua-libs"
 	lua "github.com/yuin/gopher-lua"
@@ -15,11 +17,6 @@ var (
 	LoadVar = make(map[string]VarDef)
 	LuaProf *types.Profile
 )
-
-// Execute arbitrary strings
-func LuaExecString(l *lua.LState, s string) {
-	l.DoString(s)
-}
 
 func loadLibs(l *lua.LState) {
 	libs.Preload(l)
@@ -51,70 +48,67 @@ func Sets(l *lua.LState) {
 	loadLibs(l)
 }
 
-// Start Lua sandbox run once at a time
-// The func will instance the source code
-// so it can be configured from main prompt
-// return lua.state and if the script could be
-// runned (true) or not (false)
-func LuaInitUniq(p *types.Profile) (*lua.LState, bool) {
-	// Activate script global variables
-	// it can pass to another script running in chain
+func callHook(l *lua.LState, path, name string) error {
+	err := l.CallByParam(lua.P{Fn: l.GetGlobal(name), NRet: 0, Protect: true})
+	if err != nil {
+		return fmt.Errorf("%s: %s(): %w", path, name, err)
+	}
+	return nil
+}
+
+func loadInitialized(l *lua.LState, path string) error {
+	Sets(l)
+	if err := l.DoFile(path); err != nil {
+		return fmt.Errorf("loading %s: %w", path, err)
+	}
+	return callHook(l, path, "Init")
+}
+
+func LuaInitUniq(p *types.Profile) (*lua.LState, error) {
 	LuaProf = p
 	l := lua.NewState()
-	Sets(l) // Set main funcs
-	err := l.DoFile(p.Script)
-	if err != nil {
-		println(err.Error())
+	if err := loadInitialized(l, p.Script); err != nil {
 		l.Close()
-		return nil, false
+		LuaFreeScript()
+		return nil, err
 	}
-	l.DoString("Init()")
 	SetFromVarsScriptGlobals(l, p)
-	return l, true
+	return l, nil
 }
 
-// Run a LState already instantiated
-func LuaRunUniq(l *lua.LState) {
-	l.DoString("Main()")
+func LuaRunUniq(l *lua.LState, path string) error {
+	return callHook(l, path, "Main")
 }
 
-func LuaRunChaining(p *types.Profile) {
-	for _, i := range p.Scriptslist {
-		p.Script = i
-		LuaInitChain(p)
+func LuaRunChaining(p *types.Profile) bool {
+	success := true
+	for _, path := range p.Scriptslist {
+		p.Script = path
+		if err := LuaInitChain(p); err != nil {
+			utils.PrintErr(err)
+			success = false
+		}
 	}
+	return success
 }
 
-// Start lua chai for working with multiple scripts
-// when we use tags to index.
-func LuaInitChain(p *types.Profile) {
+func LuaInitChain(p *types.Profile) error {
 	l := lua.NewState()
-	defer l.Close() // Applying close() here
-	Sets(l)
-	err := l.DoFile(p.Script)
+	defer l.Close()
 
 	if p.Globals["VERBOSE"] == "true" {
 		println("-> " + p.Script)
 	}
-
-	if err != nil {
-		println(err.Error())
-		return
+	if err := loadInitialized(l, p.Script); err != nil {
+		return err
 	}
-
-	l.DoString("Init()")
 	SetFromGlobals(l, p)
-	l.DoString("Main()")
+	return LuaRunUniq(l, p.Script)
 }
 
-// LuaFreeScript deletes everything of a script from the memory
 func LuaFreeScript() {
 	LoadVar = make(map[string]VarDef)
 	Metad = METADATA{}
-
-	//LuaProf.State.Close()
-	//p.SSet = false
-	//p.Script = ""
 	if LuaProf != nil {
 		LuaProf.State = nil
 	}

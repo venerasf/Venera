@@ -58,7 +58,6 @@ func InitCLI(p *types.Profile) {
 
 	SCLoadScripts(*p) // Load scripts from `script` root dir to memory.
 	Banner()
-	SCGetPath(*p)
 
 	paux := new(ProfAux)
 	paux.p = p
@@ -71,7 +70,7 @@ func InitCLI(p *types.Profile) {
 		prompt.OptionLivePrefix(changeLivePrefix),
 		prompt.OptionCompletionOnDown(),
 		prompt.OptionMaxSuggestion(3),
-		prompt.OptionAddKeyBind(prompt.KeyBind{prompt.ControlQ, exitFunct}),
+		prompt.OptionAddKeyBind(prompt.KeyBind{Key: prompt.ControlQ, Fn: exitFunct}),
 	)
 	prom.Run()
 }

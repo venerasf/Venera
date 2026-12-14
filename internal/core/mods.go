@@ -6,16 +6,13 @@ package core
 
 import (
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"venera/internal/constants"
 	"venera/internal/types"
 	"venera/internal/utils"
-	"venera/internal/wlua"
 
 	"github.com/c-bata/go-prompt"
 	"github.com/cheynewallace/tabby"
@@ -25,40 +22,46 @@ var ScriptSuggestions *[]prompt.Suggest // script list with descriptions
 var SCTAG []types.ScriptTAGInfo         // script list with tags and infos,
 // it will be in memory for later use.
 
-// Load all paths, get metadata INFO and tags
-// TODO: The regex can be better
+// Rebuild both views from the same snapshot of the script directory.
 func SCLoadScripts(p types.Profile) {
-	re := regexp.MustCompile(`METADATA(\s)*=(\s)*\{((.|\n)*)INFO(\s)*=(\s)*\[\[((.|\n)*?)\]\]((.|\n)*)\}`)
-	//rea := *re
 	paths := SCGetPath(p)
-
-	aux := []prompt.Suggest{}
-	for _, file := range paths {
-		info := SCExtractMetadataINFO(file, re)
-		tags := wlua.ScriptGetTags(file)
-		SCTAG = append(SCTAG, types.ScriptTAGInfo{file, tags, info})
-		aux = append(aux, prompt.Suggest{Text: file, Description: info})
+	catalog := make([]types.ScriptTAGInfo, 0, len(paths))
+	suggestions := make([]prompt.Suggest, 0, len(paths))
+	for _, path := range paths {
+		entry, err := readCatalogEntry(path)
+		if err != nil {
+			utils.PrintErr(err)
+		}
+		catalog = append(catalog, entry)
+		suggestions = append(suggestions, prompt.Suggest{Text: entry.Path, Description: entry.Info})
 	}
-	ScriptSuggestions = &aux
+	SCTAG = catalog
+	ScriptSuggestions = &suggestions
 }
 
 func SCGetPath(p types.Profile) []string {
-	//root := p.BPath
-	root := p.Globals["root"]
-	filePath := []string{} // List of file paths
-
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		// Validate file
-		m, _ := regexp.MatchString(`.*\.(lua|vnr)$`, path)
-		if m {
-			filePath = append(filePath, path)
+	var paths []string
+	err := filepath.WalkDir(p.Globals["root"], func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			if !os.IsNotExist(err) {
+				utils.PrintErr(err)
+			}
+			return nil
+		}
+		ext := filepath.Ext(path)
+		if entry.IsDir() || (ext != ".lua" && ext != ".vnr") {
+			return nil
+		}
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() {
+			paths = append(paths, path)
 		}
 		return nil
 	})
 	if err != nil {
-		utils.PrintErr(err.Error())
+		utils.PrintErr(err)
 	}
-	return filePath
+	return paths
 }
 
 // Use for search functions
@@ -155,31 +158,12 @@ func printScriptSuggestions() {
 	print("\n")
 }
 
-// // Extract INFO from script based on the regex passed (in SCLoadScripts())
-func SCExtractMetadataINFO(path string, re *regexp.Regexp) string {
-	content, err := ioutil.ReadFile(path)
-	if err != nil {
-		return "Nil info..."
+func JoinTgs(tags []string) string {
+	text := []rune(strings.Join(tags, ","))
+	if len(text) > constants.MaxInfoDisplayLength {
+		text = text[:constants.MaxInfoDisplayLength]
 	}
-	match := re.FindStringSubmatch(string(content))
-	if len(match) < 7 {
-		return "Nil info..."
-	}
-	if len(match[7]) >= constants.MaxInfoDisplayLength-1 {
-		return match[7][:constants.MaxInfoDisplayLength] + "..."
-	} else {
-		return match[7]
-	}
-}
-
-// Create a string with ths in fixed length
-func JoinTgs(t []string) string {
-	aux := strings.Join(t, ",")
-	if len(aux) >= constants.MaxInfoDisplayLength-1 {
-		return aux[:constants.MaxInfoDisplayLength]
-	} else {
-		return aux
-	}
+	return string(text)
 }
 
 // Create a string with all tags from all scripts

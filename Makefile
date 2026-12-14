@@ -61,8 +61,9 @@ build-run: ## Build and run project
 	./bin/$(NM)
 
 ## Test
+.PHONY: test
 test: ## Run tests of the project
-	@echo "Test"
+	$(CC) test ./...
 
 ## Clear
 clear: ## Clear compilation garbage

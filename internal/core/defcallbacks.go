@@ -28,7 +28,7 @@ func runUse(cmds []string, profile *types.Profile) int {
 					useScriptTAG(profile, cmds)
 				}
 			} else {
-				useScript(profile, cmds)
+				return useScript(profile, cmds[1])
 			}
 		}
 	} else {
@@ -78,15 +78,19 @@ func runSearch(cmds []string, profile *types.Profile) int {
 }
 
 func runRunScript(cmds []string, profile *types.Profile) int {
-	if profile.SSet || profile.Chain {
-		// Runs the script
-		if profile.Chain {
-			runChain(profile)
-		} else {
-			runScript(profile)
+	if profile.Chain {
+		if !wlua.LuaRunChaining(profile) {
+			return 1
 		}
-	} else {
-		utils.PrintErr("Must have script setted.")
+		return 0
+	}
+	if !profile.SSet || profile.State == nil {
+		utils.PrintErr("Select a script before running it.")
+		return 1
+	}
+	if err := wlua.LuaRunUniq(profile.State, profile.Script); err != nil {
+		utils.PrintErr(err)
+		return 1
 	}
 	return 0
 }
@@ -183,7 +187,10 @@ func runLua(cmds []string, profile *types.Profile) int {
 		} else if profile.State == nil {
 			utils.PrintErr("Script state not initialized.")
 		} else {
-			wlua.LuaExecString(profile.State, strings.Join(cmds[1:], " "))
+			if err := profile.State.DoString(strings.Join(cmds[1:], " ")); err != nil {
+				utils.PrintErr(err)
+				return 1
+			}
 		}
 	} else {
 		utils.PrintErr("Must have script setted.")
@@ -200,7 +207,7 @@ func runReload(cmds []string, profile *types.Profile) int {
 	if cmds[1] == "script" || cmds[1] == "s" {
 		// Reloads the selected script
 		if profile.SSet {
-			ReloadScript(profile)
+			return ReloadScript(profile)
 		} else {
 			utils.PrintErr("Not a valid command out from script.")
 		}
@@ -210,105 +217,48 @@ func runReload(cmds []string, profile *types.Profile) int {
 	return 0
 }
 
-// Load script
-func useScript(p *types.Profile, cmds []string) {
-	// Validate script path is within allowed directory
-	scriptsDir := p.Globals["root"]
-	scriptPath := cmds[1]
-
-	safePath, err := utils.ValidatePath(scriptPath, scriptsDir)
+func useScript(p *types.Profile, path string) int {
+	safePath, err := utils.ValidatePath(path, p.Globals["root"])
 	if err != nil {
 		utils.PrintErr("Invalid script path: " + err.Error())
-		return
+		return 1
 	}
 
-	p.Script = safePath // Set validated script path
-	//profile := *p                          // Take off pointer
-	//pl := wlua.LuaProfile(profile)         // Convert Profile to LuaProfile
-	p.State, p.SSet = wlua.LuaInitUniq(p) // Init script
-	if !p.SSet {
-		utils.PrintErr("Error loading script/module.")
-		return
+	p.Script = safePath
+	p.State, err = wlua.LuaInitUniq(p)
+	if err != nil {
+		p.Script = ""
+		utils.PrintErr(err)
+		return 1
 	}
-
-	// hide the root path and extension when prompting the script path
+	p.SSet = true
 	promptedPath := utils.HideBasePath(p.Globals["root"], safePath)
-	promptedPath = utils.HideLuaExtension(promptedPath)
-
-	p.Prompt = "(" + promptedPath + ")>> " // save new prompt
-
-	// set new prompt
+	p.Prompt = "(" + utils.HideLuaExtension(promptedPath) + ")>> "
 	LivePrefixState.LivePrefix = p.Prompt
 	LivePrefixState.IsEnable = true
+	return 0
 }
 
-func runScript(p *types.Profile) {
-	if p.SSet {
-		if p.State == nil {
-			utils.PrintErr("Script state not initialized.")
-			return
-		}
-		wlua.LuaRunUniq(p.State)
-	} else {
-		println("No Script")
-	}
-}
-
-// Erase everything of a script from the memory
 func FreeScript(p *types.Profile) {
-	if p.Chain {
-		//p.State.Close()
-		p.Chain = false
-		//print("cleaning\n")
-	}
-
 	p.SSet = false
 	p.Chain = false
 	p.Script = ""
-	
 	if p.State != nil {
 		p.State.Close()
 		p.State = nil
 	}
-	
 	wlua.LuaFreeScript()
 	p.Prompt = "[*]>> "
 	LivePrefixState.LivePrefix = p.Prompt
 	LivePrefixState.IsEnable = true
 }
 
-// This function will reload a script
-func ReloadScript(p *types.Profile) {
-	aux := p.Script
-
+func ReloadScript(p *types.Profile) int {
+	path := p.Script
 	utils.PrintSuccs("Freeing memory.")
-	// Free script
-	if p.State != nil {
-		p.State.Close()
-		p.State = nil
-	}
-	p.SSet = false
-	p.Script = ""
-
-	wlua.LuaFreeScript()
-	p.Prompt = "[*]>> "
-	LivePrefixState.LivePrefix = p.Prompt
-	LivePrefixState.IsEnable = true
-
-	// load script
-	utils.PrintSuccs("Loading " + aux)
-	p.Script = aux // Set script as passed over cmd
-	//profile := *p                          // Take off pointer
-	//pl := wlua.LuaProfile(profile)         // Convert Profile to LuaProfile
-	p.State, p.SSet = wlua.LuaInitUniq(p) // Init script
-	if !p.SSet {
-		utils.PrintErr("Error loading script/module.")
-		return
-	}
-
-	p.Prompt = "(" + aux + ")>> " // Change prompt
-	LivePrefixState.LivePrefix = p.Prompt
-	LivePrefixState.IsEnable = true
+	FreeScript(p)
+	utils.PrintSuccs("Loading " + path)
+	return useScript(p, path)
 }
 
 func useScriptTAG(p *types.Profile, cmds []string) {
@@ -362,15 +312,4 @@ func useScriptTAG(p *types.Profile, cmds []string) {
 	LivePrefixState.LivePrefix = p.Prompt
 	LivePrefixState.IsEnable = true
 	p.Chain = true
-}
-
-func runChain(p *types.Profile) {
-	//profile := *p // Take off pointer
-	//pl := wlua.LuaProfile(profile)
-	wlua.LuaRunChaining(p)
-	//p.Chain = true
-
-	/*for _,i := range (p.Scriptslist) {
-		println(i)
-	} */
 }

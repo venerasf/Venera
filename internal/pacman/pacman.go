@@ -113,7 +113,7 @@ func installer(data []byte, vnrhome string, scriptPath string) int {
 	/*TODO:
 	Change the permissions after tests.
 	*/
-	if strings.Split(path, "")[0] != "/" {
+	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	err = os.MkdirAll(vnrhome+path, constants.ScriptDirPermissions)
@@ -147,10 +147,13 @@ func sync(dbc *db.DBDef, repo, vnrhome string) int {
 		return v
 	}
 
+	var status int
 	for i := range pack.Target {
-		DownloadScript(dbc, pack, vnrhome, i)
+		if result := DownloadScript(dbc, pack, vnrhome, i); result != 0 {
+			status = result
+		}
 	}
-	return 0
+	return status
 }
 
 /*
@@ -176,10 +179,11 @@ func installCommand(dbc *db.DBDef, repo string, args []string, vnrhome string) i
 	pack := getPack(repo)
 	for i := range pack.Target {
 		if pack.Target[i].Script == args[2] {
-			DownloadScript(dbc, pack, vnrhome, i)
+			return DownloadScript(dbc, pack, vnrhome, i)
 		}
 	}
-	return 0
+	utils.PrintErr("Package not found: " + args[2])
+	return 1
 }
 
 /*
@@ -218,7 +222,7 @@ func VPMGetRemotePack(repo string, vnrhome string, signRepo string, args []strin
 			utils.PrintAlert("vpm needs more arguments.")
 		} else {
 			utils.LogMsg(logfile, utils.INF, "vmp", "install from "+repo+" requested.")
-			installCommand(&database, repo, args, vnrhome)
+			return installCommand(&database, repo, args, vnrhome)
 		}
 
 	case "sync":
@@ -228,6 +232,7 @@ func VPMGetRemotePack(repo string, vnrhome string, signRepo string, args []strin
 		} else {
 			utils.LogMsg(logfile, utils.INF, "vmp", "sync with "+repo+" requested")
 		}
+		return n
 
 	case "verify":
 		verifySign(repo, signRepo, &database)
